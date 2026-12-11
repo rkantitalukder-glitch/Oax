@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Meta Shop Pro",
+  "description": "Instagram WebView automation workspace with fingerprint rotation, profile setup, and sheet export",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

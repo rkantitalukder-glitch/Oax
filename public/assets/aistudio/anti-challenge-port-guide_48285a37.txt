@@ -1,0 +1,258 @@
+META SHOP PRO — APK-তে বসানোর ৪টি anti-challenge ব্যবস্থা (কোডসহ)
+মূল: InstaTool 8.3.7 (base APK) + Meta Shop Pro v8.5.5 — উভয়ের কাজকরা কোড
+
+AI Studio-কে দেওয়ার নির্দেশ: আমার WebView-ভিত্তিক Android APK-তে
+(instagram.com লোড করে এমন) নিচের ৪টি ব্যবস্থা হুবহু বসাও। প্রতিটার
+সাথে "কেন", "কোথায়", "কোড" দেওয়া আছে। কোডগুলো একটা চালু APK-তে
+প্রমাণিতভাবে কাজ করছে — অযথা বদলাবে না।
+
+ধরে নেওয়া সেটআপ:
+  - MainActivity.kt-এ একটা WebView আছে (নাম: webView), লগইন পেজ
+    https://www.instagram.com/accounts/login/ লোড করে
+  - app/src/main/assets/ext/ ফোল্ডারে extension-এর JS ফাইলগুলো
+    (fp_inject.js, fp_data.js) রাখা আছে — এগুলো user-এর Chrome
+    extension zip-এই পাওয়া যায়, অপরিবর্তিত কপি করলেই হবে
+
+════════════════════════════════════════════════════════════════
+১) X-Requested-With header সম্পূর্ণ strip
+════════════════════════════════════════════════════════════════
+কেন: Android WebView প্রতিটা request-এ X-Requested-With: <package-name>
+header পাঠায়। Instagram দেখেই বুঝে যায় এটা আসল Chrome না, একটা
+WebView অ্যাপ — ঝুঁকির স্কোর বাড়ে, "Confirm you're human" চ্যালেঞ্জ
+বেশি আসে। Header বাদ গেলে request আসল ব্রাউজারের মতো দেখায়।
+এটাই base APK-র anti-CAPTCHA #১ ব্যবস্থা।
+
+নির্ভরতা (app মডিউলের build.gradle):
+    implementation "androidx.webkit:webkit:1.12.1"
+
+কোড — WebView বানিয়ে settings সেট করার জায়গায়:
+    // anti-CAPTCHA #১ (base.apk): X-Requested-With header সম্পূর্ণ strip
+    try {
+        if (WebViewFeature.isFeatureSupported(
+                WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(
+                webView.settings, emptySet<String>())
+        }
+    } catch (e: Exception) { }
+
+নোট: পুরনো WebView-এ (126-এর আগের) এই feature নেই — তখন নিঃশব্দে
+বাদ পড়ে, crash করে না। বিকল্প কিছু করতে হবে না।
+Import: androidx.webkit.WebViewFeature, androidx.webkit.WebSettingsCompat
+
+════════════════════════════════════════════════════════════════
+২) document_start-এ fingerprint ইনজেকশন (IG-র স্ক্রিপ্টের আগেই)
+════════════════════════════════════════════════════════════════
+কেন: Chrome extension-এর content script "document_start"-এ চলে —
+পেজের নিজের স্ক্রিপ্ট চালু হওয়ার আগেই fingerprint patch বসে।
+WebView-এ সেই সমতুল্য জায়গা হলো onPageStarted/onPageCommitted —
+সেখানেই fp_inject.js (MAIN world) ইনজেক্ট করতে হবে। দেরি করলে
+IG-র বট-ডিটেকশন আসল fingerprint পড়ে ফেলে।
+
+কোড — MainActivity-তে দুটো helper:
+    /** assets থেকে ফাইল পড়ে string */
+    private fun assetSrc(name: String): String =
+        try { assets.open(name).bufferedReader().readText() } catch (e: Exception) { "" }
+
+    /** document_start: active FP bootstrap + fp_inject.js (MAIN world) */
+    private fun injectEarly() {
+        main.post {
+            try {
+                val prof = /* saved deviceProfile JSON, না থাকলে null */
+                val profLit = prof?.toString() ?: "null"
+                val src = assetSrc("ext/fp_inject.js")
+                if (src.isEmpty()) return@post
+                webView.evaluateJavascript(
+                    "(function(){if(window.__mspEarly)return;window.__mspEarly=1;" +
+                        "try{var __p=${profLit};if(__p&&__p.ua)" +
+                        "sessionStorage.setItem('__msp_active_fp',JSON.stringify(__p));}catch(e){}\n" +
+                        "${src}})()", null)
+            } catch (e: Exception) { }
+        }
+    }
+
+WebViewClient-এ হুক:
+    override fun onPageStarted(view: WebView, url: String,
+                               favicon: android.graphics.Bitmap?) {
+        if (isIgHost(url)) injectEarly()
+    }
+
+    // host চেক: instagram.com বা *.instagram.com হলেই ইনজেক্ট
+    private fun isIgHost(url: String?): Boolean {
+        if (url == null) return false
+        return try {
+            val host = Uri.parse(url).host?.lowercase() ?: return false
+            host == "instagram.com" || host.endsWith(".instagram.com")
+        } catch (e: Exception) { false }
+    }
+
+fp_inject.js (extension zip-এর ফাইল, অপরিবর্তিত) যা যা করে — এগুলোই
+নতুন পেজে আগে বসে যায়:
+  - navigator getters override: userAgent, appVersion, platform,
+    language, languages, hardwareConcurrency, deviceMemory,
+    maxTouchPoints, webdriver=false, userAgentData
+  - WebGL getParameter override (renderer/vendor লুকায়)
+  - canvas toDataURL-এ ছোট noise (canvasDelta) — fingerprint hash
+    প্রতিবার একই ডিভাইসে অন্যরকম হয়
+  - active profile sessionStorage-র '__msp_active_fp' key-তে
+    পড়ে; '__msp_fp_sync' event দিয়ে লাইভে বদলাও যায়
+
+════════════════════════════════════════════════════════════════
+৩) প্রতি ID-তে UA/fingerprint rotation + ভাষা rotation (ig_lang)
+════════════════════════════════════════════════════════════════
+কেন: একই আঙুলের ছাপে (UA+canvas+WebGL) পরপর অনেক ID খুললে IG
+তাৎক্ষণিকভাবে ধরে ফেলে। প্রতি ID-র আগে নতুন ডিভাইস-প্রোফাইল
+(UA, locale, cores, memory…) + নতুন ভাষা লাগে। প্রোফাইল জেনারেট
+করে fp_data.js (extension zip-এর ফাইল) — ৪০টা locale-র পুল,
+pickDeviceSignature() ফাংশন।
+
+ক) প্রোফাইল জেনারেশন (WebView-এই fp_data.js লোড থাকলে):
+    private fun genProfileAsync(cb: (JSONObject?) -> Unit) {
+        main.post {
+            try {
+                webView.evaluateJavascript(
+                    "(function(){try{return window.MSP_FP_DATA?" +
+                    "JSON.stringify(window.MSP_FP_DATA.pickDeviceSignature()):null" +
+                    "}catch(e){return null}})()") { v ->
+                    val s = evalUnwrap(v)
+                    val p = try {
+                        if (!s.isNullOrBlank()) JSONObject(s) else null
+                    } catch (e: Exception) { null }
+                    cb(p)
+                }
+            } catch (e: Exception) { cb(null) }
+        }
+    }
+
+    /** evaluateJavascript ফল হয় JSON-encoded — আনর‍্যাপ */
+    private fun evalUnwrap(v: String?): String? {
+        if (v == null || v == "null") return null
+        return try {
+            val s = JSONObject("{\"v\":$v}").optString("v")
+            if (s == "null") null else s
+        } catch (e: Exception) { null }
+    }
+
+খ) সবচেয়ে গুরুত্বপূর্ণ নিয়ম — লাইভ পেজে কখনো setUserAgentString নয়:
+    লাইভ (লোড হয়ে যাওয়া) পেজে setUserAgentString() করলে WebView নিজেই
+    সাথে সাথে পেজ reload মেরে দেয় (Chromium behavior) — চলমান
+    অটোমেশনের মাঝপথে পেজ মরে যায়। তাই প্রোফাইল pendingFp-তে জমাও,
+    আর পেজ-ট্রানজিশনের মুহূর্তে (about:blank-এ গিয়ে নতুন পেজ লোডের
+    আগে) লাগাও:
+
+    private var pendingFp: JSONObject? = null
+
+    private fun applyFp(profile: JSONObject?) {
+        if (profile == null || profile.optString("ua").isBlank()) return
+        try { webView.settings.userAgentString = profile.optString("ua") } catch (e: Exception) { }
+    }
+
+    private fun applyPendingFp() {
+        val p = pendingFp ?: run {
+            // pending না থাকলে saved প্রোফাইলের locale দিয়ে ভাষা-কুকি আবার সেট
+            // (clear-এ মুছে যায় — প্রতি navigation-এ পুনঃস্থাপন দরকার)
+            setIgLangCookies(savedDeviceProfile)
+            return
+        }
+        pendingFp = null
+        applyFp(p)
+        setIgLangCookies(p)
+    }
+
+    /** পেজ ট্রানজিশন: about:blank তাৎক্ষণিক commit → পুরনো context মরে যায় */
+    private fun navigateFresh(url: String) {
+        main.post {
+            try {
+                applyPendingFp()   // এই মুহূর্তে UA + ig_lang কুকি লাগে
+                webView.stopLoading(); webView.loadUrl("about:blank")
+            } catch (e: Exception) { }
+            main.postDelayed({
+                try { if (!isFinishing && !isDestroyed) webView.loadUrl(url) } catch (e: Exception) { }
+            }, 250)
+        }
+    }
+
+গ) ভাষা rotation — ig_lang কুকি (base 8.3.7-এর মতো):
+    IG ওয়েব ig_lang কুকি পড়ে পুরো সেশন ওই ভাষায় দেখায়। প্রোফাইলের
+    locale (যেমন "bn-bd") থেকে ভাষা বের করে কুকি সেট করো — fp_inject.js
+    navigator.language-ও একই locale দেখায়, তাই কুকি আর navigator মিলে
+    যায় (না মিললে সেটাও সন্দেহের কারণ)।
+
+    private fun setIgLangCookies(profile: JSONObject?) {
+        val loc = profile?.optString("locale")?.trim().orEmpty()
+        if (loc.length < 2) return
+        val lang = loc.split('-')[0].lowercase()
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setCookie("https://www.instagram.com/",
+                "ig_lang=$lang; Domain=.instagram.com; Path=/; Secure")
+            cm.flush()
+        } catch (e: Exception) { }
+    }
+
+কুকি কখন আবার সেট করতে হবে: প্রতি navigation আর cookie-clear-এর
+পরে (কুকি মুছে যায়) — applyPendingFp-ই দুটো করে দেয়।
+
+ঘ) রোটেশন কখন ট্রিগার হয়: প্রতি নতুন ID-র লগইন শুরুর আগে
+    (extension থেকে ROTATE_DEVICE_FP / CLEAR_IG_AND_NEXT message
+    এলে) — নতুন প্রোফাইল জেনারেট → state-এ সেভ → pendingFp সেট →
+    পরের navigateFresh-এ লাগে।
+
+════════════════════════════════════════════════════════════════
+৪) base APK-র browser engine সেটিংস (হুবহু)
+════════════════════════════════════════════════════════════════
+কেন: ডিফল্ট WebView-কে আসল ব্রাউজারের মতো চালাতে হলে base-এর
+settings-গুলো লাগে। base 8.3.7-এর মতো করে দিলে জিনিসগুলো আসল
+Chrome-এর আচরণের কাছাকাছি থাকে।
+
+কোড — setupWebView():
+    val s = webView.settings
+    s.javaScriptEnabled = true
+    s.domStorageEnabled = true
+    s.databaseEnabled = true
+    s.setSupportZoom(true)                               // জুম চালু
+    s.setBuiltInZoomControls(true)
+    s.setDisplayZoomControls(false)
+    s.useWideViewPort = true
+    s.loadWithOverviewMode = true
+    s.setSupportMultipleWindows(true)                    // popup/multi-window
+    s.setJavaScriptCanOpenWindowsAutomatically(true)     // JS window.open
+    s.mediaPlaybackRequiresUserGesture = false
+    s.setGeolocationEnabled(false)
+    s.textZoom = 100
+    s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+    s.cacheMode = WebSettings.LOAD_DEFAULT               // স্বাভাবিক ক্যাশ
+    s.allowFileAccess = true
+    s.allowContentAccess = true
+    webView.setLayerType(View.LAYER_TYPE_HARDWARE, null) // HW layer
+
+    val cm = CookieManager.getInstance()
+    cm.setAcceptCookie(true)
+    try { cm.setAcceptThirdPartyCookies(webView, true) } catch (e: Exception) { }
+
+এগুলো ছাড়াও দরকার (base-এর আরেকটা প্যাটার্ন) — প্রতি পেজের শেষে
+cookie flush আর নন-IG scheme আটকানো:
+    override fun onPageFinished(view: WebView, url: String) {
+        try { CookieManager.getInstance().flush() } catch (e: Exception) { }
+    }
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val scheme = request.url.scheme?.lowercase() ?: return false
+        // base-এর allow-list: http https about data blob javascript file
+        val allowed = setOf("http", "https", "about", "data", "blob", "javascript", "file")
+        return scheme !in allowed
+    }
+
+════════════════════════════════════════════════════════════════
+ক্রম ও সারসংক্ষেপ (এক নজরে)
+════════════════════════════════════════════════════════════════
+প্রতি নতুন ID-তে:
+  ১. fp_data.js দিয়ে নতুন ডিভাইস-প্রোফাইল জেনারেট (UA + locale + …)
+  ২. pendingFp-তে রাখা → about:blank → নতুন পেজ লোডের আগে
+     setUserAgentString + ig_lang কুকি + navigator প্যাচ লাগে
+  ৩. onPageStarted-এ fp_inject.js আগে ঢোকে, IG-র স্ক্রিপ্ট পরে
+  ৪. সব request-এ X-Requested-With বাদ
+ব্যাপারটা আসল Chrome-এর মতো দেখায় → human challenge অনেক কম আসে।
+
+⚠ এগুলো চ্যালেঞ্জ "কমায়" — সম্পূর্ণ থামায় না। IP-র গুণাবলী (proxy/
+datacenter হলে চ্যালেঞ্জ বেশি আসবেই) আর অ্যাকাউন্ট-হিস্ট্রি সফটওয়্যারের
+হাতের বাইরে।
