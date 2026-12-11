@@ -98,5 +98,14 @@ class ExampleUnitTest {
     assertTrue(content.contains("isNonContactScreenText"))
     assertTrue(content.contains("'find friends to follow'"))
     assertFalse(content.contains("'connect to facebook', 'suggested for you'"))
+    assertTrue(content.contains("isContactRowNoiseText"))
+    assertTrue(content.contains("addMobileOptionWords"))
+    assertTrue(content.contains("contactWrongModalWords"))
+    assertTrue(content.contains("नया संपर्क जोड़ें"))
+    assertTrue(content.contains("विज़िबिलिटी मैनेज करें"))
+    assertTrue(content.contains("autoNameEnabled"))
+    assertTrue(content.contains("__mspFillRandomNameNow"))
+    assertTrue(content.contains("अपना नाम जोड़ें"))
+    assertTrue(content.contains("पूरा नाम"))
   }
 }

@@ -983,12 +983,14 @@ object BrowserHelpers {
         browserType: String,
         selectedLang: String,
         autoMailOnRegistered: Boolean,
+        autoNameEnabled: Boolean,
         fpBadge: String,
         onToggleDesktop: () -> Unit,
         onTogglePool: () -> Unit,
         onToggleBrowser: () -> Unit,
         onSelectLanguage: () -> Unit,
         onToggleAutoMail: () -> Unit,
+        onToggleAutoName: () -> Unit,
         onLoginByCookie: () -> Unit,
         onLoginRowCookie: (String) -> Unit,
         onRotateActiveFp: () -> Unit,
@@ -1106,6 +1108,30 @@ object BrowserHelpers {
             setOnClickListener { dlg.dismiss(); onToggleAutoMail() }
         }
         wrap.addView(mailToggleBtn)
+
+        val nameToggleBtn = Button(ctx).apply {
+            text = if (autoNameEnabled) {
+                "Auto Name (What's your name?): ON"
+            } else {
+                "Auto Name (What's your name?): OFF"
+            }
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = boxBg(
+                if (autoNameEnabled) "#065F46" else "#1E293B",
+                if (autoNameEnabled) "#10B981" else "#334155",
+                8f,
+                ctx
+            )
+            minimumHeight = dp(ctx, 40)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(ctx, 40)
+            ).apply { bottomMargin = dp(ctx, 8) }
+            setOnClickListener { dlg.dismiss(); onToggleAutoName() }
+        }
+        wrap.addView(nameToggleBtn)
 
         val cookieLoginBtn = Button(ctx).apply {
             text = "Login with Cookie (Tab $activeTabNum)"

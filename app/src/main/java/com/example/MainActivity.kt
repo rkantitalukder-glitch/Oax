@@ -23,6 +23,7 @@ import android.provider.MediaStore
 import android.text.InputType
 import android.text.TextUtils
 import android.util.Base64
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -57,6 +58,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.TextViewCompat
 import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
@@ -127,6 +129,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var reloadNavButton: Button
     private lateinit var dataButton: Button
     private lateinit var autoMailButton: Button
+    private lateinit var autoNameButton: Button
     private lateinit var sheetButton: Button
     private lateinit var copyCookieButton: Button
     private lateinit var dlButton: Button
@@ -252,6 +255,7 @@ class MainActivity : ComponentActivity() {
         put("autoClearNext", false)
         put("autoProfilePhoto", false)
         put("autoMailOnRegistered", true)
+        put("autoNameEnabled", true)
         put("multiLang", false)
         put("selectedLang", "en")
         put("browserType", "mix")
@@ -328,6 +332,9 @@ class MainActivity : ComponentActivity() {
             if (!parsed.has("autoMailOnRegistered")) {
                 parsed.put("autoMailOnRegistered", true)
             }
+            if (!parsed.has("autoNameEnabled")) {
+                parsed.put("autoNameEnabled", true)
+            }
             parsed
         } catch (_: Exception) {
             null
@@ -343,6 +350,7 @@ class MainActivity : ComponentActivity() {
             }
             if (primary != null) {
                 primary.put("autoMailOnRegistered", true)
+                if (!primary.has("autoNameEnabled")) primary.put("autoNameEnabled", true)
                 state = primary
                 proxySettings = ProxySettings.fromJson(primary.optJSONObject("proxy"))
                 return
@@ -354,11 +362,15 @@ class MainActivity : ComponentActivity() {
             }
             if (backup != null) {
                 backup.put("autoMailOnRegistered", true)
+                if (!backup.has("autoNameEnabled")) backup.put("autoNameEnabled", true)
                 state = backup
                 proxySettings = ProxySettings.fromJson(backup.optJSONObject("proxy"))
                 return
             }
-            state = defaultState().apply { put("autoMailOnRegistered", true) }
+            state = defaultState().apply {
+                put("autoMailOnRegistered", true)
+                put("autoNameEnabled", true)
+            }
             proxySettings = ProxySettings()
         }
     }
@@ -861,38 +873,62 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(webViewContainer)
 
-        // 6. Compact Bottom Tool Bar (Auto Mail, Sheet, Copy Cookie, Downloads)
+        // 6. Compact Bottom Tool Bar (Auto Mail, Auto Name, Sheet, Copy Cookie, Downloads)
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#0D121A"))
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
 
-        autoMailButton = actionBtn("Auto Mail: ON", "#065F46", "#10B981", "#ECFDF5", 11.5f, true, 38, 8) {
+        fun fitBottomBtn(btn: Button) {
+            btn.setSingleLine(true)
+            btn.setPadding(dp(4), 0, dp(4), 0)
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                btn,
+                8,
+                11,
+                1,
+                TypedValue.COMPLEX_UNIT_SP
+            )
+        }
+
+        autoMailButton = actionBtn("Auto Mail: ON", "#065F46", "#10B981", "#ECFDF5", 10.5f, true, 38, 8) {
             toggleAutoMailAction()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1.05f).apply { marginEnd = dp(6) }
+            fitBottomBtn(this)
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1.05f).apply { marginEnd = dp(4) }
         }
         bottomBar.addView(autoMailButton)
 
-        sheetButton = actionBtn("Sheet (0)", "#172554", "#3B82F6", "#EFF6FF", 11.5f, true, 38, 8) {
+        autoNameButton = actionBtn("Auto Name: ON", "#065F46", "#10B981", "#ECFDF5", 10.5f, true, 38, 8) {
+            toggleAutoNameAction()
+        }.apply {
+            fitBottomBtn(this)
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1.05f).apply { marginEnd = dp(4) }
+        }
+        bottomBar.addView(autoNameButton)
+
+        sheetButton = actionBtn("Sheet (0)", "#172554", "#3B82F6", "#EFF6FF", 10.5f, true, 38, 8) {
             openSheetAndToolsModal()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 0.9f).apply { marginEnd = dp(6) }
+            fitBottomBtn(this)
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 0.85f).apply { marginEnd = dp(4) }
         }
         bottomBar.addView(sheetButton)
 
-        copyCookieButton = actionBtn("Copy Cookie", "#1E3A5F", "#38BDF8", "#F0F9FF", 11.5f, true, 38, 8) {
+        copyCookieButton = actionBtn("Copy Cookie", "#1E3A5F", "#38BDF8", "#F0F9FF", 10.5f, true, 38, 8) {
             copyCookieAction()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            fitBottomBtn(this)
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 0.95f).apply { marginEnd = dp(4) }
         }
         bottomBar.addView(copyCookieButton)
 
-        dlButton = actionBtn("⬇ 0", "#151E2C", "#2A374C", "#CBD5E1", 11.5f, false, 38, 8) {
+        dlButton = actionBtn("⬇ 0", "#151E2C", "#2A374C", "#CBD5E1", 10.5f, false, 38, 8) {
             openDownloads()
         }.apply {
+            setPadding(dp(7), 0, dp(7), 0)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38))
         }
         bottomBar.addView(dlButton)
@@ -947,8 +983,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateBottomButtonsUi() {
-        val (autoMailOn, sheetCount) = withState(save = false) {
-            it.optBoolean("autoMailOnRegistered", true) to (it.optJSONArray("sheetLines")?.length() ?: 0)
+        val (autoMailOn, autoNameOn, sheetCount) = withState(save = false) {
+            Triple(
+                it.optBoolean("autoMailOnRegistered", true),
+                it.optBoolean("autoNameEnabled", true),
+                it.optJSONArray("sheetLines")?.length() ?: 0
+            )
         }
         if (::autoMailButton.isInitialized) {
             autoMailButton.text = if (autoMailOn) "Auto Mail: ON" else "Auto Mail: OFF"
@@ -958,6 +998,15 @@ class MainActivity : ComponentActivity() {
                 8
             )
             autoMailButton.setTextColor(Color.parseColor(if (autoMailOn) "#ECFDF5" else "#94A3B8"))
+        }
+        if (::autoNameButton.isInitialized) {
+            autoNameButton.text = if (autoNameOn) "Auto Name: ON" else "Auto Name: OFF"
+            autoNameButton.background = boxDrawable(
+                if (autoNameOn) "#065F46" else "#1E293B",
+                if (autoNameOn) "#10B981" else "#334155",
+                8
+            )
+            autoNameButton.setTextColor(Color.parseColor(if (autoNameOn) "#ECFDF5" else "#94A3B8"))
         }
         if (::sheetButton.isInitialized) {
             sheetButton.text = "Sheet ($sheetCount)"
@@ -1517,7 +1566,8 @@ class MainActivity : ComponentActivity() {
                 devicePool = normalizeDevicePool(st.optString("devicePool", "mix")),
                 browserType = normalizeBrowserType(st.optString("browserType", "mix")),
                 selectedLang = normalizeSelectedLang(st.optString("selectedLang", "en")),
-                autoMailOnRegistered = st.optBoolean("autoMailOnRegistered", true)
+                autoMailOnRegistered = st.optBoolean("autoMailOnRegistered", true),
+                autoNameEnabled = st.optBoolean("autoNameEnabled", true)
             )
         }
         BrowserHelpers.showSheetAndToolsDialog(
@@ -1529,12 +1579,14 @@ class MainActivity : ComponentActivity() {
             browserType = snap.browserType,
             selectedLang = snap.selectedLang,
             autoMailOnRegistered = snap.autoMailOnRegistered,
+            autoNameEnabled = snap.autoNameEnabled,
             fpBadge = formatFpBadgeShort(activeTab().fp),
             onToggleDesktop = { toggleDesktopModeAction() },
             onTogglePool = { toggleDevicePoolAction() },
             onToggleBrowser = { toggleBrowserTypeAction() },
             onSelectLanguage = { openLanguagePickerAction() },
             onToggleAutoMail = { toggleAutoMailAction() },
+            onToggleAutoName = { toggleAutoNameAction() },
             onLoginByCookie = { openCookieLoginDialog() },
             onLoginRowCookie = { ck -> loginWithCookieAction(activeTabIndex, ck) },
             onRotateActiveFp = {
@@ -1596,7 +1648,8 @@ class MainActivity : ComponentActivity() {
         val devicePool: String,
         val browserType: String,
         val selectedLang: String,
-        val autoMailOnRegistered: Boolean
+        val autoMailOnRegistered: Boolean,
+        val autoNameEnabled: Boolean
     )
 
     private fun buildSheetTsv(rows: JSONArray): String {
@@ -1652,6 +1705,48 @@ class MainActivity : ComponentActivity() {
         updateBottomButtonsUi()
         refreshUi()
         toast(if (next) "Auto Mail + Cookie ON (I agree এর পর অটো)" else "Auto Mail + Cookie OFF")
+    }
+
+    private fun toggleAutoNameAction() {
+        val next = withState(save = true) { st ->
+            val v = !st.optBoolean("autoNameEnabled", true)
+            st.put("autoNameEnabled", v)
+            st.put("statusMsg", if (v) "Auto Name: ON" else "Auto Name: OFF")
+            v
+        }
+        updateBottomButtonsUi()
+        refreshUi()
+        if (next) {
+            fillRandomNameNowInActiveTab()
+        } else {
+            toast("Auto Name OFF")
+        }
+    }
+
+    private fun fillRandomNameNowInActiveTab() {
+        val tabIdx = activeTabIndex
+        val wv = activeWebView()
+        if (wv == null || tabs[tabIdx].isStartPage) {
+            toast("Auto Name ON")
+            return
+        }
+        val jsCall = "(function(){try{if(window.__mspFillRandomNameNow){return window.__mspFillRandomNameNow(true);}return 'missing';}catch(e){return 'err';}})();"
+        wv.evaluateJavascript(jsCall) { rawRes ->
+            val cleaned = rawRes?.trim()?.trim('"').orEmpty()
+            when (cleaned) {
+                "filled" -> toast("Auto Name ON · Random name filled")
+                "missing" -> {
+                    injectIdle(tabIdx)
+                    main.postDelayed({
+                        tabs[tabIdx].webView?.evaluateJavascript(jsCall) { delayedRes ->
+                            val dc = delayedRes?.trim()?.trim('"').orEmpty()
+                            toast(if (dc == "filled") "Auto Name ON · Random name filled" else "Auto Name ON")
+                        }
+                    }, 350L)
+                }
+                else -> toast("Auto Name ON")
+            }
+        }
     }
 
     private fun openCookieLoginDialog() {
@@ -3446,6 +3541,9 @@ class MainActivity : ComponentActivity() {
                     }
                     if (state.has("autoMailOnRegistered")) {
                         parsed.put("autoMailOnRegistered", state.optBoolean("autoMailOnRegistered", true))
+                    }
+                    if (state.has("autoNameEnabled")) {
+                        parsed.put("autoNameEnabled", state.optBoolean("autoNameEnabled", true))
                     }
                     if (!parsed.has("cookieLoginDsUid") && state.has("cookieLoginDsUid")) {
                         parsed.put("cookieLoginDsUid", state.optString("cookieLoginDsUid", ""))
